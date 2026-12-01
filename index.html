@@ -935,6 +935,7 @@ function updatePlayer(dt, canDrive) {
   p.x += Math.sin(p.h) * p.speed * dt;
   p.z += Math.cos(p.h) * p.speed * dt;
 
+  if (p.cutStart) p.cutStart.dist += Math.abs(p.speed) * dt;
   p.prevRel = pIdxRel();
   p.idx = nearestLocal(p.x, p.z, p.idx);
   wallCheck(dt);
@@ -955,15 +956,15 @@ function wallCheck(dt) {
 const refProf = speedProfile(DIFF.orta.A, DIFF.orta.top);
 function cutCheck() {
   const p = player;
-  const off = Math.abs(p.lat) > W / 2 + CURB + 1.5;
+  const off = Math.abs(p.lat) > W / 2 + CURB + 1.0;
   if (st.mode !== "race") { p.cutStart = null; return; }
-  if (off && !p.cutStart) p.cutStart = { idx: p.idx, t: st.time };
+  if (off && !p.cutStart) p.cutStart = { idx: p.idx, t: st.time, dist: 0 };
   if (!off && p.cutStart) {
-    const di = wrap(p.idx - p.cutStart.idx);
-    if (di > 0 && di < N / 2 && di * SEG > 35) {
+    const di = wrap(p.idx - p.cutStart.idx), skipped = di * SEG - p.cutStart.dist;
+    if (di > 0 && di < N / 2 && di * SEG > 18 && skipped > 8 && di * SEG > p.cutStart.dist * 1.15) {
       let ref = 0; for (let k = 0; k < di; k++) ref += SEG / refProf[wrap(p.cutStart.idx + k)];
-      const gain = ref * 0.92 - (st.time - p.cutStart.t);
-      if (gain > 0.6) { p.penaltyT = Math.min(8, gain / 0.5); note("Yol kesme cezası: " + gain.toFixed(1) + " sn"); buzz([80, 40, 80]); }
+      const gain = Math.max(skipped / (MAX_SPD * 0.8), ref - (st.time - p.cutStart.t));
+      if (gain > 0.35) { p.penaltyT = Math.min(10, 0.6 + gain / 0.5); note("Yol kesme cezası: " + gain.toFixed(1) + " sn"); buzz([80, 40, 80]); }
     }
     p.cutStart = null;
   }
