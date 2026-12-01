@@ -246,7 +246,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 
 const W = 16, CURB = 1.6, WALL = 20;
-const MAX_SPD = 62, GRASS_SPD = 22, GRAVEL_SPD = 13, KMH = 5.15;
+const MAX_SPD = 62, GRASS_SPD = 44, GRAVEL_SPD = 32, KMH = 5.15;
 const CAR_HW = 1.0, CAR_HL = 2.45;
 const DIFF = {
   kolay: { A: 46, top: 57, boost: 0.015, acc: 21 },
@@ -921,10 +921,10 @@ function updatePlayer(dt, canDrive) {
   if (canDrive && keys.down) p.speed -= (p.speed > 0 ? 46 : 12) * dt;
   else if (gas) p.speed += 27 * dt * Math.max(0.15, 1 - p.speed / top);
   else p.speed -= Math.sign(p.speed) * Math.min(Math.abs(p.speed), 7 * dt);
-  if (p.speed > top) p.speed = Math.max(top, p.speed - (inGravel ? 60 : 40) * dt);
+  if (p.speed > top) p.speed = Math.max(top, p.speed - (inGravel ? 28 : 16) * dt);
   p.speed = Math.max(-12, p.speed);
 
-  const grip = clamp(p.speed / 10, -1, 1) * (inGravel ? 0.6 : 1);
+  const grip = clamp(p.speed / 10, -1, 1) * (inGravel ? 0.85 : 1);
   const turn = 2.3 * (1 - 0.45 * Math.min(1, Math.abs(p.speed) / MAX_SPD));
   p.h -= p.steer * turn * grip * dt;
   p.x += Math.sin(p.h) * p.speed * dt;
@@ -941,7 +941,7 @@ function wallCheck(dt) {
   if (Math.abs(p.lat) > lim) {
     const push = Math.abs(p.lat) - lim, sg = Math.sign(p.lat);
     p.x -= sides[j].x * push * sg; p.z -= sides[j].z * push * sg; p.lat = lim * sg;
-    p.speed *= Math.pow(0.12, dt);
+    p.speed *= Math.pow(0.35, dt);
     const th = headingOf(tans[j]), fwd = Math.cos(p.h - th) >= 0 ? th : th + Math.PI;
     p.h += Math.atan2(Math.sin(fwd - p.h), Math.cos(fwd - p.h)) * Math.min(1, dt * 3);
     if (p.hitT <= 0 && p.speed > 15) { buzz(40); p.hitT = 0.6; }
