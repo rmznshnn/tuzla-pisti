@@ -179,6 +179,7 @@ body{margin:0}
       </div>
     </div>
     <p class="touchonly" id="tiltHelp">Telefonu yan tut, direksiyon gibi sağa sola çevir. Ekranın sağ yarısına basılı tut: gaz. Sol yarısına basılı tut: fren.</p>
+    <label class="check touchonly" id="invertBox"><input type="checkbox" id="invertChk"> Direksiyon ters dönüyorsa işaretle</label>
     <label class="check"><input type="checkbox" id="autoGas"> Otomatik gaz (yalnız direksiyon ve fren)</label>
     <div class="keys desk">
       <span><kbd>←</kbd> <kbd>→</kbd></span><span>Direksiyon</span>
@@ -753,6 +754,8 @@ let diff = store.get("tuzla-zorluk"); if (!DIFF[diff]) diff = "orta";
 let LAPS = parseInt(store.get("tuzla-tur"), 10); if (![2, 3, 5].includes(LAPS)) LAPS = 3;
 let autoGas = store.get("tuzla-otogaz"); autoGas = autoGas === null ? IS_TOUCH : autoGas === "1";
 let ctrl = store.get("tuzla-kontrol"); if (ctrl !== "tus") ctrl = "egme";
+const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let invert = store.get("tuzla-ters") === "1";
 let sens = store.get("tuzla-hassas"); if (!["az", "orta", "cok"].includes(sens)) sens = "orta";
 const SENS = { az: 0.62, orta: 0.45, cok: 0.32 };
 let tiltFailed = false;
@@ -765,7 +768,8 @@ function onMotion(e) {
   if (screen.orientation && typeof screen.orientation.angle === "number") deg = screen.orientation.angle;
   else if (typeof window.orientation === "number") deg = window.orientation;
   const th = deg * Math.PI / 180;
-  const ux = a.x * Math.cos(th) - a.y * Math.sin(th), uy = a.x * Math.sin(th) + a.y * Math.cos(th);
+  const sgn = (IS_IOS ? -1 : 1) * (invert ? -1 : 1);
+  const ux = (a.x * Math.cos(th) - a.y * Math.sin(th)) * sgn, uy = a.x * Math.sin(th) + a.y * Math.cos(th);
   const ang = Math.atan2(-ux, Math.hypot(uy, a.z || 0));
   tilt.angle = tilt.have ? tilt.angle + (ang - tilt.angle) * 0.5 : ang;
   tilt.have = true;
@@ -815,7 +819,9 @@ function syncSettings() {
   document.querySelectorAll("#sensSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.s === sens)));
   $("sensBox").hidden = ctrl !== "egme";
   $("tiltHelp").hidden = ctrl !== "egme";
-  document.querySelector("label.check").hidden = IS_TOUCH && ctrl === "egme";
+  $("invertBox").hidden = ctrl !== "egme";
+  $("invertChk").checked = invert;
+  $("autoGas").closest("label").hidden = IS_TOUCH && ctrl === "egme";
   document.querySelectorAll("#diffSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.d === diff)));
   document.querySelectorAll("#lapSeg button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.l === LAPS)));
   $("autoGas").checked = autoGas;
@@ -825,6 +831,7 @@ function syncSettings() {
 document.querySelectorAll("#diffSeg button").forEach(b => b.onclick = () => { diff = b.dataset.d; store.set("tuzla-zorluk", diff); syncSettings(); });
 document.querySelectorAll("#lapSeg button").forEach(b => b.onclick = () => { LAPS = +b.dataset.l; store.set("tuzla-tur", String(LAPS)); syncSettings(); });
 document.querySelectorAll("#ctrlSeg button").forEach(b => b.onclick = () => { ctrl = b.dataset.c; tiltFailed = false; store.set("tuzla-kontrol", ctrl); syncSettings(); });
+$("invertChk").onchange = e => { invert = e.target.checked; store.set("tuzla-ters", invert ? "1" : "0"); tilt.have = false; };
 document.querySelectorAll("#sensSeg button").forEach(b => b.onclick = () => { sens = b.dataset.s; store.set("tuzla-hassas", sens); syncSettings(); });
 $("autoGas").onchange = e => { autoGas = e.target.checked; store.set("tuzla-otogaz", autoGas ? "1" : "0"); syncSettings(); };
 syncSettings();
