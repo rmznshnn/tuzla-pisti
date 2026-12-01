@@ -47,6 +47,7 @@ body{background:#0e121a;color:var(--ink);font-family:var(--body);overflow:hidden
 .speedo .n{font-family:var(--display);font-weight:700;font-size:56px;line-height:.9;font-variant-numeric:tabular-nums;text-shadow:0 2px 12px rgba(0,0,0,.5)}
 .speedo .u{font-size:11px;letter-spacing:.12em;color:var(--mute);text-transform:uppercase}
 .speedo .draft{font-family:var(--display);font-size:13px;color:var(--cyan);letter-spacing:.08em;margin-bottom:4px}
+.speedo .pen{font-family:var(--display);font-weight:700;font-size:15px;color:#fff;background:var(--red);border-radius:6px;padding:3px 10px;letter-spacing:.06em;margin-bottom:6px;display:inline-block}
 #map{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(12px + var(--padH) + env(safe-area-inset-bottom,0px));width:150px;height:118px;background:var(--glass);border:1px solid var(--edge);border-radius:8px;pointer-events:none}
 .lights{position:absolute;left:50%;top:calc(18% + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;gap:10px;padding:10px 14px;background:#0b0d12;border-radius:10px;border:1px solid var(--edge);pointer-events:none}
 .lights i{width:30px;height:30px;border-radius:50%;background:#2a0d10;box-shadow:inset 0 0 0 2px #000}
@@ -126,7 +127,7 @@ body{margin:0}
       <span>En iyi</span><b id="tBest" class="best">–</b>
     </div>
   </div>
-  <div class="speedo"><div class="draft" id="draft" hidden>RÜZGÂR TÜNELİ</div><div class="n" id="spd">0</div><div class="u">km/s</div></div>
+  <div class="speedo"><div class="pen" id="pen" hidden>CEZA</div><div class="draft" id="draft" hidden>RÜZGÂR TÜNELİ</div><div class="n" id="spd">0</div><div class="u">km/s</div></div>
   <canvas id="map" width="300" height="236"></canvas>
 
   <div class="lights" id="lights" hidden><i></i><i></i><i></i><i></i><i></i></div>
@@ -733,6 +734,7 @@ document.addEventListener("visibilitychange", () => {
   else if (st.mode !== "menu") askWake();
 });
 document.addEventListener("contextmenu", e => e.preventDefault());
+document.addEventListener("pointerdown", () => goLandscape(), { once: true });
 document.querySelectorAll("#pad button").forEach(b => {
   const k = b.dataset.k;
   const on = e => { e.preventDefault(); keys[k] = true; b.classList.add("on"); try { b.setPointerCapture(e.pointerId); } catch (er) {} };
@@ -846,7 +848,7 @@ function grid() {
   });
   const [ds, off] = gridSlot(PLAYER_GRID);
   const p = sampleAt(START * SEG + ds, off);
-  Object.assign(player, { x: p.x, z: p.z, h: p.h, speed: 0, steer: 0, idx: p.i, lap: -1, half: true, lat: off });
+  Object.assign(player, { x: p.x, z: p.z, h: p.h, speed: 0, steer: 0, idx: p.i, lap: -1, half: true, lat: off, penaltyT: 0, cutStart: null });
 }
 grid();
 
@@ -873,6 +875,7 @@ function togglePause() {
   else if (st.mode === "pause") { st.mode = st.prevMode; $("pause").hidden = true; }
 }
 function recover() {
+  player.cutStart = null;
   const i = player.idx;
   let off = 0;
   for (const a of ais) if (Math.abs(relS(i * SEG, a.s)) < 8) off = a.off > 0 ? -5 : 5;
@@ -915,7 +918,9 @@ function updatePlayer(dt, canDrive) {
   const ps = p.idx * SEG;
   drafting = false;
   if (!onGrass && p.speed > 35) for (const a of ais) { const d = relS(ps, a.s); if (d > 5 && d < 22 && Math.abs(a.off - p.lat) < 2.4) drafting = true; }
-  const top = inGravel ? GRAVEL_SPD : onGrass ? GRASS_SPD : MAX_SPD + (drafting ? 4.5 : 0);
+  p.penaltyT = Math.max(0, (p.penaltyT || 0) - dt);
+  let top = inGravel ? GRAVEL_SPD : onGrass ? GRASS_SPD : MAX_SPD + (drafting ? 4.5 : 0);
+  if (p.penaltyT > 0) top = Math.min(top, MAX_SPD * 0.4);
   const gas = canDrive && (keys.up || (autoGas && !tiltOn() && !keys.down));
 
   if (canDrive && keys.down) p.speed -= (p.speed > 0 ? 46 : 12) * dt;
@@ -947,7 +952,24 @@ function wallCheck(dt) {
     if (p.hitT <= 0 && p.speed > 15) { buzz(40); p.hitT = 0.6; }
   }
 }
+const refProf = speedProfile(DIFF.orta.A, DIFF.orta.top);
+function cutCheck() {
+  const p = player;
+  const off = Math.abs(p.lat) > W / 2 + CURB + 1.5;
+  if (st.mode !== "race") { p.cutStart = null; return; }
+  if (off && !p.cutStart) p.cutStart = { idx: p.idx, t: st.time };
+  if (!off && p.cutStart) {
+    const di = wrap(p.idx - p.cutStart.idx);
+    if (di > 0 && di < N / 2 && di * SEG > 35) {
+      let ref = 0; for (let k = 0; k < di; k++) ref += SEG / refProf[wrap(p.cutStart.idx + k)];
+      const gain = ref * 0.92 - (st.time - p.cutStart.t);
+      if (gain > 0.6) { p.penaltyT = Math.min(8, gain / 0.5); note("Yol kesme cezası: " + gain.toFixed(1) + " sn"); buzz([80, 40, 80]); }
+    }
+    p.cutStart = null;
+  }
+}
 function lapLogic() {
+  cutCheck();
   const p = player, rel = pIdxRel(), prevRel = p.prevRel ?? rel;
   if (rel > N * 0.4 && rel < N * 0.6) p.half = true;
   if (prevRel > N * 0.9 && rel < N * 0.1 && p.half) {
@@ -1129,7 +1151,9 @@ function updateHud(dt) {
   $("pos").textContent = st.mode === "done" ? st.rank : 1 + ais.filter(a => progA(a) > pp).length;
   $("tTotal").textContent = fmt(st.time);
   $("tLap").textContent = fmt(Math.max(0, st.time - st.lapStart));
-  $("draft").hidden = !(drafting && st.mode === "race");
+  $("draft").hidden = !(drafting && st.mode === "race") || player.penaltyT > 0;
+  $("pen").hidden = !(player.penaltyT > 0 && st.mode === "race");
+  if (player.penaltyT > 0) $("pen").textContent = "CEZA " + player.penaltyT.toFixed(1);
   drawMap();
 }
 
